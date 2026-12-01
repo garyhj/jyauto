@@ -66,8 +66,13 @@ class TestUpdaterAndHotkeys(unittest.TestCase):
         self.assertIsInstance(is_admin(), bool)
         with tempfile.TemporaryDirectory() as tmp:
             logger = setup_logging(Path(tmp))
-            logger.info("hello log")
-            self.assertTrue((Path(tmp) / "logs").is_dir())
+            try:
+                logger.info("hello log")
+                self.assertTrue((Path(tmp) / "logs" / "jyauto.log").is_file())
+            finally:
+                for handler in list(logger.handlers):
+                    handler.close()
+                    logger.removeHandler(handler)
 
 
 if __name__ == "__main__":
