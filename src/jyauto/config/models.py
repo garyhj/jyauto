@@ -73,6 +73,7 @@ class ProfileConfig(BaseModel):
     templates_dir: str = ""
     global_settings: GlobalSettings = Field(default_factory=GlobalSettings)
     combat_settings: CombatSettings = Field(default_factory=CombatSettings)
+    task_configs: dict[str, dict[str, Any]] = Field(default_factory=dict)
     plan: list[PlanStep] = Field(default_factory=list)
 
     @classmethod
