@@ -33,18 +33,7 @@ jobs:
           python -m unittest discover -s tests -v
 
       - name: Build single-file jyauto.exe
-        run: |
-          pyinstaller ^
-            --noconfirm ^
-            --clean ^
-            --onefile ^
-            --windowed ^
-            --uac-admin ^
-            --name jyauto ^
-            --paths src ^
-            --add-data "configs;configs" ^
-            --add-data "assets;assets" ^
-            src/jyauto/main.py
+        run: pyinstaller --noconfirm --clean jyauto.spec
         shell: cmd
 
       - name: Upload jyauto.exe artifact

@@ -58,6 +58,7 @@ class Win32GlobalHotkeyManager:
         """Install a QAbstractNativeEventFilter onto QApplication to receive WM_HOTKEY."""
         if sys.platform != "win32":
             return
+        import ctypes.wintypes as wintypes
         from PySide6.QtCore import QAbstractNativeEventFilter
 
         callbacks = self._callbacks
@@ -65,12 +66,15 @@ class Win32GlobalHotkeyManager:
         class _HotkeyEventFilter(QAbstractNativeEventFilter):
             def nativeEventFilter(self, event_type: bytes, message: object) -> tuple[bool, int]:
                 if event_type in (b"windows_generic_MSG", b"windows_dispatcher_MSG"):
-                    msg = ctypes.wintypes.MSG.from_address(int(message))  # type: ignore[arg-type]
-                    if msg.message == WM_HOTKEY:
-                        cb = callbacks.get(int(msg.wParam))
-                        if cb is not None:
-                            cb()
-                            return True, 0
+                    try:
+                        msg = wintypes.MSG.from_address(int(message))  # type: ignore[arg-type]
+                        if msg.message == WM_HOTKEY:
+                            cb = callbacks.get(int(msg.wParam))
+                            if cb is not None:
+                                cb()
+                                return True, 0
+                    except Exception:
+                        return False, 0
                 return False, 0
 
         self._filter = _HotkeyEventFilter()

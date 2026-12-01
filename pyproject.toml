@@ -4,14 +4,14 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "jyauto"
-version = "0.1.1"
+version = "0.1.2"
 description = "九阴真经视觉自动化辅助框架 (Python + PySide6, 前台/后台双模式 HAL)"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
     "PySide6>=6.7.0",
     "pydantic>=2.7.0",
-    "opencv-python>=4.9.0",
+    "opencv-python-headless>=4.9.0",
     "numpy>=1.26.0",
     "mss>=9.0.1",
     "pywin32>=306; sys_platform == 'win32'",
