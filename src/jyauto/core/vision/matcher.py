@@ -162,6 +162,89 @@ class VisionEngine:
                 )
         return None
 
+    def find_all_templates(
+        self,
+        frame: Any,
+        template_paths: list[str],
+        roi_name: str = "full_screen",
+        threshold: float = 0.85,
+        use_corner_mask: bool = True,
+        min_distance_px: int = 18,
+    ) -> list[MatchResult]:
+        """Multi-instance, multi-class template matcher with cross-class NMS sorted left-to-right."""
+        if frame is None:
+            return []
+
+        import cv2  # type: ignore[import-untyped]
+        import numpy as np  # type: ignore[import-untyped]
+
+        sub_frame, roi = self.crop(frame, roi_name)
+        if sub_frame.size == 0:
+            return []
+
+        candidates: list[MatchResult] = []
+        sh, sw = sub_frame.shape[:2]
+
+        for idx, tpl_name in enumerate(template_paths):
+            tpl, mask = self._load_template(tpl_name)
+            if tpl is None:
+                continue
+            th, tw = tpl.shape[:2]
+            if th > sh or tw > sw:
+                continue
+
+            if use_corner_mask and mask is not None:
+                res = cv2.matchTemplate(sub_frame, tpl, cv2.TM_CCOEFF_NORMED, mask=mask)
+            else:
+                res = cv2.matchTemplate(sub_frame, tpl, cv2.TM_CCOEFF_NORMED)
+
+            if not np.isfinite(res).all():
+                res = np.nan_to_num(res, nan=-1.0, posinf=-1.0, neginf=-1.0)
+
+            ys, xs = np.where(res >= threshold)
+            if ys.size == 0:
+                continue
+
+            # Keep top local peaks per template (sorted by score desc)
+            scores = res[ys, xs]
+            order = np.argsort(scores)[::-1]
+            for k in order[:40]:
+                px = int(xs[k])
+                py = int(ys[k])
+                abs_x = roi.x1 + px
+                abs_y = roi.y1 + py
+                candidates.append(
+                    MatchResult(
+                        matched_index=idx,
+                        template_name=tpl_name,
+                        score=float(scores[k]),
+                        center_x=abs_x + tw // 2,
+                        center_y=abs_y + th // 2,
+                        bbox=(abs_x, abs_y, abs_x + tw, abs_y + th),
+                    )
+                )
+
+        if not candidates:
+            return []
+
+        # Cross-class NMS by center distance (highest confidence wins)
+        candidates.sort(key=lambda m: m.score, reverse=True)
+        kept: list[MatchResult] = []
+        min_dist_sq = min_distance_px * min_distance_px
+        for cand in candidates:
+            too_close = False
+            for prev in kept:
+                dx = cand.center_x - prev.center_x
+                dy = cand.center_y - prev.center_y
+                if (dx * dx + dy * dy) < min_dist_sq:
+                    too_close = True
+                    break
+            if not too_close:
+                kept.append(cand)
+
+        kept.sort(key=lambda m: m.center_x)
+        return kept
+
     def read_text(self, frame: Any, roi_name: str = "full_screen") -> list[str]:
         """Optional RapidOCR text reader over a cropped ROI."""
         if frame is None:
