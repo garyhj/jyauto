@@ -1,0 +1,5 @@
+2026-10-27 18:53:49||currState:0|载入ai:1
+2026-10-27 18:53:49||currState:0|载入模型:1
+2026-10-27 18:53:49|拉镖|currState:0|绑定窗口:3998194
+2026-10-27 18:53:49|拉镖|currState:0|任务开始--拉镖
+2026-10-27 18:53:49|拉镖|currState:0|参数:{"labiao_total":"50","labiao_yaoqing":"","labiao_hanhua":false,"labiao_zhuantuan":false,"labiao_bujiesan":false}

@@ -1,0 +1,7 @@
+2026-07-06 06:13:42||currState:0|载入ai:1
+2026-07-06 06:13:42||currState:0|载入模型:1
+2026-07-06 06:13:42|拉镖|currState:0|绑定窗口:853738
+2026-07-06 06:13:42|拉镖|currState:0|任务开始--拉镖
+2026-07-06 06:13:42|拉镖|currState:0|参数:{"labiao_total":"45","labiao_yaoqing":"\u5F90\u957F\u6E05\u950B","labiao_zhuantuan":false,"labiao_hanhua":false,"labiao_bujiesan":true}
+2026-07-06 06:13:43|拉镖|currState:0|任务进行中
+2026-07-06 06:13:43|拉镖|currState:0|查找:通用-关闭白.bmp|通用-关闭白1.bmp|通用-关闭黄.bmp,结果:-1
