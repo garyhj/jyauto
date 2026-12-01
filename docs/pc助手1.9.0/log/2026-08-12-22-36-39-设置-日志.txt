@@ -1,5 +1,0 @@
-2026-08-12 20:45:22||currState:0|载入ai:1
-2026-08-12 20:45:23||currState:0|载入模型:1
-2026-08-12 20:45:23|设置|currState:0|绑定窗口:1574010
-2026-08-12 20:45:23|设置|currState:0|任务开始--设置
-2026-08-12 20:45:23|设置|currState:0|参数:{"shezhi_dealwait":"","shezhi_dealcount":"10","shezhi_erji":"","shezhi_zudui":false,"shezhi_qiyu":false,"shezhi_xiulian":false,"shezhi_tishiyin":true,"shezhi_tanchu":true,"shezhi_guding":true,"shezhi_hide":false,"shezhi_qianzhi":0,"shezhi_start":41,"shezhi_stop":42,"shezhi_continue":48,"shezhi_stopAll":47,"shezhi_anjian":0,"shezhi_jianrong":false}

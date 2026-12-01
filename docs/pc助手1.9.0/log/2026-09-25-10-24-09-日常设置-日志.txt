@@ -1,5 +1,0 @@
-2026-09-25 10:23:09||currState:0|载入ai:1
-2026-09-25 10:23:10||currState:0|载入模型:1
-2026-09-25 10:23:10|日常设置|currState:0|绑定窗口:36962764
-2026-09-25 10:23:10|日常设置|currState:0|任务开始--日常设置
-2026-09-25 10:23:10|日常设置|currState:0|参数:{"richang_skill1":1,"richang_skill2":3,"richang_skill3":1,"richang_skill4":3,"richang_skill5":2,"richang_skill6":4}
