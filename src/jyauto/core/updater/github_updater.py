@@ -51,10 +51,11 @@ def parse_release_payload(payload: dict, asset_name: str = DEFAULT_ASSET_NAME) -
     matched_name = asset_name
     for asset in payload.get("assets", []) or []:
         name = str(asset.get("name", ""))
-        if name.lower() == asset_name.lower() or name.lower().endswith(".exe"):
+        lower = name.lower()
+        if lower.endswith(".exe"):
             download_url = str(asset.get("browser_download_url", ""))
             matched_name = name
-            if name.lower() == asset_name.lower():
+            if lower.startswith("jyauto"):
                 break
 
     return ReleaseInfo(
@@ -113,26 +114,38 @@ def download_release_asset(
     return dest_path
 
 
-def launch_self_replace_and_restart(new_exe_path: Path) -> None:
-    """Spawn a Windows batch script that swaps the running exe after exit and relaunches."""
+def launch_self_replace_and_restart(new_exe_path: Path, target_exe_name: str | None = None) -> None:
+    """Spawn a Windows batch script that removes the old exe, moves the versioned new exe into place, and relaunches."""
     if sys.platform != "win32" or not is_frozen():
         raise RuntimeError("自动替换仅在 Windows 打包 EXE 模式下支持")
 
     current_exe = Path(sys.executable).resolve()
+    target_exe = (
+        current_exe.parent / target_exe_name
+        if target_exe_name
+        else current_exe
+    )
     bat_path = current_exe.parent / "_jyauto_apply_update.bat"
     pid = os.getpid()
+
+    cleanup_old = (
+        f"if exist \"{current_exe}\" del /F /Q \"{current_exe}\" >nul\r\n"
+        if target_exe != current_exe
+        else ""
+    )
 
     script = (
         "@echo off\r\n"
         "chcp 65001 >nul\r\n"
-        f":wait_loop\r\n"
+        ":wait_loop\r\n"
         f"tasklist /FI \"PID eq {pid}\" 2>NUL | find /I \"{pid}\" >NUL\r\n"
         "if not errorlevel 1 (\r\n"
         "  timeout /t 1 /nobreak >nul\r\n"
         "  goto wait_loop\r\n"
         ")\r\n"
-        f"move /Y \"{new_exe_path}\" \"{current_exe}\" >nul\r\n"
-        f"start \"\" \"{current_exe}\"\r\n"
+        f"{cleanup_old}"
+        f"move /Y \"{new_exe_path}\" \"{target_exe}\" >nul\r\n"
+        f"start \"\" \"{target_exe}\"\r\n"
         "del \"%~f0\" & exit\r\n"
     )
     bat_path.write_text(script, encoding="utf-8")

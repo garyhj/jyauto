@@ -35,22 +35,22 @@ class TestUpdaterAndHotkeys(unittest.TestCase):
 
     def test_parse_release_payload(self) -> None:
         payload = {
-            "tag_name": "v0.1.1",
-            "html_url": "https://github.com/garyhj/jyauto/releases/tag/v0.1.1",
-            "body": "新增 QTE 引擎与 F6/F7 全局热键",
+            "tag_name": "v0.1.4",
+            "html_url": "https://github.com/garyhj/jyauto/releases/tag/v0.1.4",
+            "body": "带版本号命名",
             "assets": [
                 {
-                    "name": "jyauto.exe",
-                    "browser_download_url": "https://github.com/garyhj/jyauto/releases/download/v0.1.1/jyauto.exe",
+                    "name": "jyauto-v0.1.4.exe",
+                    "browser_download_url": "https://github.com/garyhj/jyauto/releases/download/v0.1.4/jyauto-v0.1.4.exe",
                 }
             ],
         }
         info = parse_release_payload(payload)
         self.assertIsNotNone(info)
         assert info is not None
-        self.assertEqual(info.version, "0.1.1")
-        self.assertEqual(info.asset_name, "jyauto.exe")
-        self.assertTrue(info.download_url.endswith("jyauto.exe"))
+        self.assertEqual(info.version, "0.1.4")
+        self.assertEqual(info.asset_name, "jyauto-v0.1.4.exe")
+        self.assertTrue(info.download_url.endswith("jyauto-v0.1.4.exe"))
 
     def test_dev_runtime_paths(self) -> None:
         self.assertFalse(is_frozen())

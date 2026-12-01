@@ -915,6 +915,7 @@ class MainWindow(QMainWindow):
                 QDesktopServices.openUrl(QUrl(info.html_url))
             return
 
+        self._pending_update_asset_name = info.asset_name
         dest_path = self.project_root / f"{info.asset_name}.new"
         self._progress_dlg = QProgressDialog("正在下载新版本...", "取消", 0, 100, self)
         self._progress_dlg.setWindowTitle(f"下载 {info.tag_name}")
@@ -942,7 +943,8 @@ class MainWindow(QMainWindow):
             self._progress_dlg = None
         try:
             self.hotkey_mgr.unregister_all()
-            launch_self_replace_and_restart(Path(file_path))
+            target_name = getattr(self, "_pending_update_asset_name", None)
+            launch_self_replace_and_restart(Path(file_path), target_exe_name=target_name)
             QApplication.quit()
         except Exception as exc:
             QMessageBox.critical(self, "应用更新失败", str(exc))
