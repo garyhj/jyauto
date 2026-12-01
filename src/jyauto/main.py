@@ -1,19 +1,20 @@
-"""Application entrypoint for jyauto PySide6 desktop app."""
+"""Application entrypoint for jyauto PySide6 desktop app (supports both dev and PyInstaller EXE)."""
 
 from __future__ import annotations
 
 import sys
-from pathlib import Path
 
 from PySide6.QtWidgets import QApplication
 
+from jyauto.core.paths import ensure_runtime_files
 from jyauto.ui.main_window import MainWindow
 
 
 def main() -> int:
     app = QApplication(sys.argv)
-    project_root = Path(__file__).resolve().parents[2]
-    window = MainWindow(project_root=project_root)
+    app_root = ensure_runtime_files()
+    window = MainWindow(project_root=app_root)
+    window.install_global_hotkeys(app)
     window.show()
     return app.exec()
 

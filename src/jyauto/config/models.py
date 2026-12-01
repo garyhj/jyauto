@@ -28,10 +28,10 @@ class StepActionPolicy(str, Enum):
 
 
 class HotkeySettings(BaseModel):
-    start: str = "F9"
-    pause_resume: str = "F10"
-    stop: str = "F11"
-    stop_all: str = "Ctrl+F11"
+    start: str = "F6"
+    stop: str = "F7"
+    pause_resume: str = "F8"
+    stop_all: str = "Ctrl+F7"
 
 
 class GlobalSettings(BaseModel):

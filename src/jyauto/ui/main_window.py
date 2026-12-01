@@ -6,7 +6,9 @@ from datetime import datetime
 from pathlib import Path
 
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
+    QApplication,
     QCheckBox,
     QComboBox,
     QFormLayout,
@@ -17,6 +19,7 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QMessageBox,
     QPlainTextEdit,
+    QProgressDialog,
     QPushButton,
     QSpinBox,
     QSplitter,
@@ -26,11 +29,17 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from PySide6.QtCore import QUrl
 
+from jyauto import __version__
 from jyauto.config.models import OperationMode, PlanStep, ProfileConfig
 from jyauto.core.hal.base import WindowInfo
+from jyauto.core.hal.win32_hotkey import Win32GlobalHotkeyManager
 from jyauto.core.hal.win32_window import list_windows
+from jyauto.core.paths import is_frozen
+from jyauto.core.updater.github_updater import ReleaseInfo, launch_self_replace_and_restart
 from jyauto.tasks import build_default_registry
+from .update_worker import UpdateCheckWorker, UpdateDownloadWorker
 from .worker import PlanWorker
 
 
@@ -49,14 +58,19 @@ class MainWindow(QMainWindow):
         self.registry = build_default_registry()
         self.windows: list[WindowInfo] = []
         self.worker: PlanWorker | None = None
+        self.hotkey_mgr = Win32GlobalHotkeyManager()
+        self._update_check_worker: UpdateCheckWorker | None = None
+        self._update_dl_worker: UpdateDownloadWorker | None = None
+        self._progress_dlg: QProgressDialog | None = None
 
-        self.setWindowTitle("jyauto — 九阴真经视觉自动化助手 (Phase 1 MVP)")
-        self.resize(1120, 740)
+        self.setWindowTitle(f"jyauto v{__version__} — 九阴真经视觉自动化助手")
+        self.resize(1160, 750)
 
         self._build_ui()
         self._refresh_windows()
         self._load_plan_table()
         self._sync_settings_to_ui()
+        self._check_for_updates(silent=True)
 
     def _build_ui(self) -> None:
         central = QWidget()
@@ -68,14 +82,14 @@ class MainWindow(QMainWindow):
         top_bar = QHBoxLayout()
         top_bar.addWidget(QLabel("目标窗口:"))
         self.window_combo = QComboBox()
-        self.window_combo.setMinimumWidth(260)
+        self.window_combo.setMinimumWidth(240)
         top_bar.addWidget(self.window_combo)
 
         btn_refresh = QPushButton("刷新窗口")
         btn_refresh.clicked.connect(self._refresh_windows)
         top_bar.addWidget(btn_refresh)
 
-        top_bar.addSpacing(12)
+        top_bar.addSpacing(10)
         top_bar.addWidget(QLabel("运行模式:"))
         self.mode_combo = QComboBox()
         self.mode_combo.addItem("前台稳定模式 (Foreground)", OperationMode.FOREGROUND)
@@ -86,6 +100,10 @@ class MainWindow(QMainWindow):
 
         top_bar.addStretch()
 
+        self.btn_update = QPushButton("检查更新")
+        self.btn_update.clicked.connect(lambda: self._check_for_updates(silent=False))
+        top_bar.addWidget(self.btn_update)
+
         self.btn_picker = QPushButton("模板/ROI采集工具")
         self.btn_picker.clicked.connect(self._open_asset_picker)
         top_bar.addWidget(self.btn_picker)
@@ -94,16 +112,17 @@ class MainWindow(QMainWindow):
         self.btn_env_init.clicked.connect(self._run_env_init)
         top_bar.addWidget(self.btn_env_init)
 
-        self.btn_start = QPushButton("▶ 运行计划")
+        hk = self.profile.global_settings.hotkeys
+        self.btn_start = QPushButton(f"▶ 启动 ({hk.start})")
         self.btn_start.clicked.connect(self._start_plan)
         top_bar.addWidget(self.btn_start)
 
-        self.btn_pause = QPushButton("⏸ 暂停")
+        self.btn_pause = QPushButton(f"⏸ 暂停 ({hk.pause_resume})")
         self.btn_pause.setEnabled(False)
         self.btn_pause.clicked.connect(self._toggle_pause)
         top_bar.addWidget(self.btn_pause)
 
-        self.btn_stop = QPushButton("■ 停止")
+        self.btn_stop = QPushButton(f"■ 停止 ({hk.stop})")
         self.btn_stop.setEnabled(False)
         self.btn_stop.clicked.connect(self._stop_plan)
         top_bar.addWidget(self.btn_stop)
@@ -373,6 +392,118 @@ class MainWindow(QMainWindow):
 
         self._picker_window = AssetPickerWindow(project_root=self.project_root, parent=self)
         self._picker_window.show()
+
+    def install_global_hotkeys(self, app: QApplication) -> None:
+        """Register global Windows hotkeys (default F6 start, F7 stop, F8 pause)."""
+        hk = self.profile.global_settings.hotkeys
+        ok_start = self.hotkey_mgr.register(hk.start, self._on_hotkey_start)
+        ok_stop = self.hotkey_mgr.register(hk.stop, self._on_hotkey_stop)
+        ok_pause = self.hotkey_mgr.register(hk.pause_resume, self._toggle_pause)
+        self.hotkey_mgr.install_qt_filter(app)
+        if ok_start or ok_stop:
+            self._append_log(
+                "INFO",
+                f"全局热键已注册: 启动={hk.start}({'成功' if ok_start else '占用'}), "
+                f"停止={hk.stop}({'成功' if ok_stop else '占用'}), "
+                f"暂停={hk.pause_resume}({'成功' if ok_pause else '占用'})",
+            )
+
+    def _on_hotkey_start(self) -> None:
+        if self.worker is None or not self.worker.isRunning():
+            self._append_log("INFO", "触发全局热键 -> 启动计划")
+            self._start_plan()
+
+    def _on_hotkey_stop(self) -> None:
+        if self.worker is not None and self.worker.isRunning():
+            self._append_log("WARN", "触发全局热键 -> 停止计划")
+            self._stop_plan()
+
+    def _check_for_updates(self, silent: bool = False) -> None:
+        if self._update_check_worker is not None and self._update_check_worker.isRunning():
+            return
+        if not silent:
+            self._append_log("INFO", "正在检查 GitHub 最新版本...")
+        self._update_check_worker = UpdateCheckWorker(silent=silent)
+        self._update_check_worker.update_available.connect(self._on_update_available)
+        self._update_check_worker.up_to_date.connect(
+            lambda ver: QMessageBox.information(self, "检查更新", f"当前已是最新版本 (v{ver})。")
+        )
+        self._update_check_worker.check_failed.connect(
+            lambda err: QMessageBox.warning(self, "检查更新失败", f"无法连接到更新服务器:\n{err}")
+        )
+        self._update_check_worker.start()
+
+    def _on_update_available(self, info: ReleaseInfo) -> None:
+        self._append_log("INFO", f"发现新版本 {info.tag_name} (当前 v{__version__})")
+        notes = info.notes[:400] if info.notes else "常规功能迭代与问题修复。"
+        msg = (
+            f"发现新版本：{info.tag_name}（当前版本 v{__version__}）\n\n"
+            f"更新说明：\n{notes}\n\n"
+            "是否立即更新？"
+        )
+        reply = QMessageBox.question(
+            self,
+            "发现新版本",
+            msg,
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+        )
+        if reply != QMessageBox.StandardButton.Yes:
+            return
+
+        if not is_frozen() or not info.download_url:
+            QMessageBox.information(
+                self,
+                "打开下载页",
+                "当前为源码运行模式（或该 Release 尚未附带 EXE），即将打开 Release 页面；源码模式也可直接 git pull。",
+            )
+            if info.html_url:
+                QDesktopServices.openUrl(QUrl(info.html_url))
+            return
+
+        dest_path = self.project_root / f"{info.asset_name}.new"
+        self._progress_dlg = QProgressDialog("正在下载新版本...", "取消", 0, 100, self)
+        self._progress_dlg.setWindowTitle(f"下载 {info.tag_name}")
+        self._progress_dlg.setWindowModality(Qt.WindowModality.WindowModal)
+        self._progress_dlg.show()
+
+        self._update_dl_worker = UpdateDownloadWorker(info, dest_path)
+        self._update_dl_worker.progress_signal.connect(self._on_update_progress)
+        self._update_dl_worker.finished_signal.connect(self._on_update_downloaded)
+        self._update_dl_worker.failed_signal.connect(self._on_update_download_failed)
+        self._update_dl_worker.start()
+
+    def _on_update_progress(self, downloaded: int, total: int) -> None:
+        if self._progress_dlg is None:
+            return
+        if total > 0:
+            self._progress_dlg.setMaximum(100)
+            self._progress_dlg.setValue(int(downloaded * 100 / total))
+        else:
+            self._progress_dlg.setMaximum(0)
+
+    def _on_update_downloaded(self, file_path: str) -> None:
+        if self._progress_dlg is not None:
+            self._progress_dlg.close()
+            self._progress_dlg = None
+        try:
+            self.hotkey_mgr.unregister_all()
+            launch_self_replace_and_restart(Path(file_path))
+            QApplication.quit()
+        except Exception as exc:
+            QMessageBox.critical(self, "应用更新失败", str(exc))
+
+    def _on_update_download_failed(self, err: str) -> None:
+        if self._progress_dlg is not None:
+            self._progress_dlg.close()
+            self._progress_dlg = None
+        QMessageBox.critical(self, "下载失败", f"下载新版本时出错:\n{err}")
+
+    def closeEvent(self, event: object) -> None:
+        self.hotkey_mgr.unregister_all()
+        if self.worker is not None and self.worker.isRunning():
+            self.worker.request_stop()
+            self.worker.wait(1500)
+        super().closeEvent(event)  # type: ignore[arg-type]
 
     def _append_log(self, level: str, message: str) -> None:
         ts = datetime.now().strftime("%H:%M:%S")
