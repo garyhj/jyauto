@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "jyauto"
-version = "0.1.0"
+version = "0.1.1"
 description = "九阴真经视觉自动化辅助框架 (Python + PySide6, 前台/后台双模式 HAL)"
 readme = "README.md"
 requires-python = ">=3.11"

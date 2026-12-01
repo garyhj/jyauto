@@ -10,6 +10,7 @@ pyinstaller ^
   --clean ^
   --onefile ^
   --windowed ^
+  --uac-admin ^
   --name jyauto ^
   --paths src ^
   --add-data "configs;configs" ^

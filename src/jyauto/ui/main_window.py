@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import logging
 from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QApplication,
@@ -29,18 +30,21 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
-from PySide6.QtCore import QUrl
 
 from jyauto import __version__
 from jyauto.config.models import OperationMode, PlanStep, ProfileConfig
 from jyauto.core.hal.base import WindowInfo
+from jyauto.core.hal.win32_admin import is_admin
 from jyauto.core.hal.win32_hotkey import Win32GlobalHotkeyManager
 from jyauto.core.hal.win32_window import list_windows
 from jyauto.core.paths import is_frozen
 from jyauto.core.updater.github_updater import ReleaseInfo, launch_self_replace_and_restart
 from jyauto.tasks import build_default_registry
+from .overlay import StatusOverlay
 from .update_worker import UpdateCheckWorker, UpdateDownloadWorker
 from .worker import PlanWorker
+
+_FILE_LOGGER = logging.getLogger("jyauto")
 
 
 class MainWindow(QMainWindow):
@@ -63,13 +67,23 @@ class MainWindow(QMainWindow):
         self._update_dl_worker: UpdateDownloadWorker | None = None
         self._progress_dlg: QProgressDialog | None = None
 
+        hk = self.profile.global_settings.hotkeys
+        self.overlay = StatusOverlay(
+            hotkey_hint=f"{hk.start} 启动 | {hk.stop} 停止 | {hk.pause_resume} 暂停"
+        )
+
         self.setWindowTitle(f"jyauto v{__version__} — 九阴真经视觉自动化助手")
-        self.resize(1160, 750)
+        self.resize(1180, 750)
 
         self._build_ui()
         self._refresh_windows()
         self._load_plan_table()
         self._sync_settings_to_ui()
+        if not is_admin():
+            self._append_log(
+                "WARN",
+                "当前未以管理员身份运行！若游戏以管理员权限启动，按键和鼠标操作可能会被 Windows UIPI 拦截。",
+            )
         self._check_for_updates(silent=True)
 
     def _build_ui(self) -> None:
@@ -82,14 +96,14 @@ class MainWindow(QMainWindow):
         top_bar = QHBoxLayout()
         top_bar.addWidget(QLabel("目标窗口:"))
         self.window_combo = QComboBox()
-        self.window_combo.setMinimumWidth(240)
+        self.window_combo.setMinimumWidth(230)
         top_bar.addWidget(self.window_combo)
 
         btn_refresh = QPushButton("刷新窗口")
         btn_refresh.clicked.connect(self._refresh_windows)
         top_bar.addWidget(btn_refresh)
 
-        top_bar.addSpacing(10)
+        top_bar.addSpacing(8)
         top_bar.addWidget(QLabel("运行模式:"))
         self.mode_combo = QComboBox()
         self.mode_combo.addItem("前台稳定模式 (Foreground)", OperationMode.FOREGROUND)
@@ -99,6 +113,10 @@ class MainWindow(QMainWindow):
         top_bar.addWidget(self.mode_combo)
 
         top_bar.addStretch()
+
+        self.chk_overlay = QCheckBox("悬浮窗")
+        self.chk_overlay.toggled.connect(self._toggle_overlay)
+        top_bar.addWidget(self.chk_overlay)
 
         self.btn_update = QPushButton("检查更新")
         self.btn_update.clicked.connect(lambda: self._check_for_updates(silent=False))
@@ -349,9 +367,7 @@ class MainWindow(QMainWindow):
             steps_override=steps_override,
         )
         self.worker.log_signal.connect(self._append_log)
-        self.worker.step_signal.connect(
-            lambda cur, tot, name: self.status_label.setText(f"状态: 运行中 [{cur}/{tot} {name}]")
-        )
+        self.worker.step_signal.connect(self._on_step_started)
         self.worker.finished_signal.connect(self._on_worker_finished)
 
         self.btn_start.setEnabled(False)
@@ -382,9 +398,10 @@ class MainWindow(QMainWindow):
         self.btn_start.setEnabled(True)
         self.btn_env_init.setEnabled(True)
         self.btn_pause.setEnabled(False)
-        self.btn_pause.setText("⏸ 暂停")
+        self.btn_pause.setText(f"⏸ 暂停 ({self.profile.global_settings.hotkeys.pause_resume})")
         self.btn_stop.setEnabled(False)
         self.status_label.setText(f"状态: 空闲 (上次执行 {count} 步)")
+        self.overlay.update_status(False, f"上次执行 {count} 步", "按 F6 启动计划")
         self._append_log("INFO", f"计划执行结束，共执行 {count} 个步骤。")
 
     def _open_asset_picker(self) -> None:
@@ -498,7 +515,19 @@ class MainWindow(QMainWindow):
             self._progress_dlg = None
         QMessageBox.critical(self, "下载失败", f"下载新版本时出错:\n{err}")
 
+    def _on_step_started(self, cur: int, tot: int, name: str) -> None:
+        text = f"[{cur}/{tot} {name}]"
+        self.status_label.setText(f"状态: 运行中 {text}")
+        self.overlay.update_status(True, text, "执行中...")
+
+    def _toggle_overlay(self, checked: bool) -> None:
+        if checked:
+            self.overlay.show()
+        else:
+            self.overlay.hide()
+
     def closeEvent(self, event: object) -> None:
+        self.overlay.close()
         self.hotkey_mgr.unregister_all()
         if self.worker is not None and self.worker.isRunning():
             self.worker.request_stop()
@@ -508,3 +537,12 @@ class MainWindow(QMainWindow):
     def _append_log(self, level: str, message: str) -> None:
         ts = datetime.now().strftime("%H:%M:%S")
         self.log_view.appendPlainText(f"{ts} [{level}] {message}")
+        if level == "ERROR":
+            _FILE_LOGGER.error(message)
+        elif level == "WARN":
+            _FILE_LOGGER.warning(message)
+        else:
+            _FILE_LOGGER.info(message)
+        if self.overlay.isVisible():
+            self.overlay.detail_label.setText(message[:64])
+            self.overlay.adjustSize()

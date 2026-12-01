@@ -6,6 +6,7 @@ import sys
 
 from PySide6.QtWidgets import QApplication
 
+from jyauto.core.logging_setup import setup_logging
 from jyauto.core.paths import ensure_runtime_files
 from jyauto.ui.main_window import MainWindow
 
@@ -13,6 +14,7 @@ from jyauto.ui.main_window import MainWindow
 def main() -> int:
     app = QApplication(sys.argv)
     app_root = ensure_runtime_files()
+    setup_logging(app_root)
     window = MainWindow(project_root=app_root)
     window.install_global_hotkeys(app)
     window.show()

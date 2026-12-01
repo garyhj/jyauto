@@ -56,6 +56,19 @@ class TestUpdaterAndHotkeys(unittest.TestCase):
         self.assertFalse(is_frozen())
         self.assertTrue((get_app_root() / "pyproject.toml").exists())
 
+    def test_admin_and_file_logging(self) -> None:
+        import tempfile
+        from pathlib import Path
+
+        from jyauto.core.hal.win32_admin import is_admin
+        from jyauto.core.logging_setup import setup_logging
+
+        self.assertIsInstance(is_admin(), bool)
+        with tempfile.TemporaryDirectory() as tmp:
+            logger = setup_logging(Path(tmp))
+            logger.info("hello log")
+            self.assertTrue((Path(tmp) / "logs").is_dir())
+
 
 if __name__ == "__main__":
     unittest.main()
