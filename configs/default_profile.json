@@ -1,0 +1,87 @@
+{
+  "profile_name": "默认档案-每日一条龙",
+  "window_title_pattern": "九阴真经",
+  "operation_mode": "foreground",
+  "global_settings": {
+    "death_max_count": 10,
+    "death_wait_seconds": 5,
+    "auto_close_popup": true,
+    "popup_circuit_breaker_limit": 5,
+    "alert_on_qiyu": true,
+    "alert_on_party_invite": false,
+    "alert_sound": true,
+    "hotkeys": {
+      "start": "F9",
+      "pause_resume": "F10",
+      "stop": "F11",
+      "stop_all": "Ctrl+F11"
+    }
+  },
+  "combat_settings": {
+    "skill_rotation": ["1", "3", "4", "2", "5", "6"],
+    "sit_meditate_key": "F1",
+    "mount_key": "F2"
+  },
+  "plan": [
+    {
+      "id": "step_env",
+      "task": "env_init",
+      "label": "初始环境自检",
+      "enabled": false,
+      "params": {},
+      "on_exhausted": "next",
+      "on_error": "stop_and_alert"
+    },
+    {
+      "id": "step_tuanlian",
+      "task": "tuanlian",
+      "label": "团练",
+      "enabled": true,
+      "params": {
+        "solo_mode": true,
+        "target_count": 4
+      },
+      "on_exhausted": "next",
+      "on_error": "next"
+    },
+    {
+      "id": "step_shouye",
+      "task": "shouye",
+      "label": "授业",
+      "enabled": true,
+      "params": {
+        "scene": "成都",
+        "target_count": 8
+      },
+      "on_exhausted": "next",
+      "on_error": "next"
+    },
+    {
+      "id": "step_labiao",
+      "task": "labiao",
+      "label": "拉镖",
+      "enabled": true,
+      "params": {
+        "target_count": 5,
+        "invite_players": [],
+        "convert_to_raid": false,
+        "auto_shout": false,
+        "keep_party": false
+      },
+      "on_exhausted": "next",
+      "on_error": "stop_and_alert"
+    },
+    {
+      "id": "step_hang",
+      "task": "idle_hang",
+      "label": "挂机（自动历练丹）",
+      "enabled": true,
+      "params": {
+        "auto_use_lilian_pill": true,
+        "check_interval_seconds": 30
+      },
+      "on_exhausted": "stop",
+      "on_error": "stop_and_alert"
+    }
+  ]
+}
