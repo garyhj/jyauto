@@ -54,8 +54,13 @@ class PlanWorker(QThread):
     def run(self) -> None:
         roi_path = self.project_root / "assets" / "roi" / "default_roi.json"
         roi_registry = ROIRegistry.load(roi_path) if roi_path.exists() else ROIRegistry()
+        tpl_dir = (
+            Path(self.profile.templates_dir)
+            if self.profile.templates_dir.strip()
+            else self.project_root / "assets" / "templates"
+        )
         vision = VisionEngine(
-            templates_dir=self.project_root / "assets" / "templates",
+            templates_dir=tpl_dir,
             roi_registry=roi_registry,
         )
         hal = create_hal(self.profile.operation_mode, self.window)

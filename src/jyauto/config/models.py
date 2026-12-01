@@ -70,6 +70,7 @@ class ProfileConfig(BaseModel):
     profile_name: str = "默认档案"
     window_title_pattern: str = "九阴真经"
     operation_mode: OperationMode = OperationMode.FOREGROUND
+    templates_dir: str = ""
     global_settings: GlobalSettings = Field(default_factory=GlobalSettings)
     combat_settings: CombatSettings = Field(default_factory=CombatSettings)
     plan: list[PlanStep] = Field(default_factory=list)

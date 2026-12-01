@@ -30,6 +30,7 @@ dev = [
 
 [project.scripts]
 jyauto = "jyauto.main:main"
+jyauto-picker = "jyauto.tools.asset_picker:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

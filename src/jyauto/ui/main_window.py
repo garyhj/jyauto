@@ -86,6 +86,10 @@ class MainWindow(QMainWindow):
 
         top_bar.addStretch()
 
+        self.btn_picker = QPushButton("模板/ROI采集工具")
+        self.btn_picker.clicked.connect(self._open_asset_picker)
+        top_bar.addWidget(self.btn_picker)
+
         self.btn_env_init = QPushButton("一键初始环境")
         self.btn_env_init.clicked.connect(self._run_env_init)
         top_bar.addWidget(self.btn_env_init)
@@ -363,6 +367,12 @@ class MainWindow(QMainWindow):
         self.btn_stop.setEnabled(False)
         self.status_label.setText(f"状态: 空闲 (上次执行 {count} 步)")
         self._append_log("INFO", f"计划执行结束，共执行 {count} 个步骤。")
+
+    def _open_asset_picker(self) -> None:
+        from jyauto.tools.asset_picker import AssetPickerWindow
+
+        self._picker_window = AssetPickerWindow(project_root=self.project_root, parent=self)
+        self._picker_window.show()
 
     def _append_log(self, level: str, message: str) -> None:
         ts = datetime.now().strftime("%H:%M:%S")

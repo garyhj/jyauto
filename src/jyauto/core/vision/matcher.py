@@ -1,4 +1,4 @@
-"""Unified VisionEngine supporting multi-template OR matching and optional RapidOCR."""
+"""Unified VisionEngine supporting Unicode paths, corner-transparency masks, and optional RapidOCR."""
 
 from __future__ import annotations
 
@@ -21,6 +21,63 @@ class MatchResult:
     bbox: tuple[int, int, int, int]
 
 
+def imread_unicode(path: Path | str) -> Any:
+    """Read an image via numpy.fromfile + cv2.imdecode to support Windows Unicode/Chinese paths."""
+    import cv2  # type: ignore[import-untyped]
+    import numpy as np  # type: ignore[import-untyped]
+
+    file_path = Path(path)
+    if not file_path.exists():
+        return None
+    buf = np.fromfile(str(file_path), dtype=np.uint8)
+    if buf.size == 0:
+        return None
+    return cv2.imdecode(buf, cv2.IMREAD_COLOR)
+
+
+def imwrite_unicode(path: Path | str, image: Any) -> bool:
+    """Write an image safely to Windows Unicode/Chinese paths using cv2.imencode + tofile."""
+    import cv2  # type: ignore[import-untyped]
+
+    file_path = Path(path)
+    file_path.parent.mkdir(parents=True, exist_ok=True)
+    ext = file_path.suffix.lower() or ".png"
+    ok, encoded = cv2.imencode(ext, image)
+    if not ok:
+        return False
+    encoded.tofile(str(file_path))
+    return True
+
+
+def build_corner_transparency_mask(template: Any, tolerance: int = 4) -> Any | None:
+    """Build a binary mask ignoring pixels matching the 4-corner background color (DM-style FindPic).
+
+    Returns None if the 4 corners do not share a uniform background color or if the mask is degenerate.
+    """
+    import numpy as np  # type: ignore[import-untyped]
+
+    if template is None or template.ndim != 3:
+        return None
+    h, w = template.shape[:2]
+    if h < 3 or w < 3:
+        return None
+
+    corners = np.array(
+        [template[0, 0], template[0, w - 1], template[h - 1, 0], template[h - 1, w - 1]],
+        dtype=np.int16,
+    )
+    ref = corners[0]
+    if np.max(np.abs(corners - ref)) > tolerance:
+        return None
+
+    diff = np.max(np.abs(template.astype(np.int16) - ref), axis=2)
+    mask = np.where(diff > tolerance, 255, 0).astype(np.uint8)
+    foreground_pixels = int(np.count_nonzero(mask))
+    if foreground_pixels == 0 or foreground_pixels == h * w:
+        return None
+    return mask
+
+
 class VisionEngine:
     """Perception facade combining OpenCV template matching and optional OCR."""
 
@@ -31,22 +88,23 @@ class VisionEngine:
     ) -> None:
         self.templates_dir = Path(templates_dir)
         self.roi_registry = roi_registry or ROIRegistry()
-        self._template_cache: dict[str, Any] = {}
+        self._template_cache: dict[str, tuple[Any, Any | None]] = {}
         self._ocr_engine: Any = None
 
-    def _load_template(self, relative_path: str) -> Any:
+    def _load_template(self, relative_path: str) -> tuple[Any, Any | None]:
         if relative_path in self._template_cache:
             return self._template_cache[relative_path]
 
-        import cv2  # type: ignore[import-untyped]
-
         full_path = self.templates_dir / relative_path
-        if not full_path.exists():
-            return None
-        img = cv2.imread(str(full_path), cv2.IMREAD_COLOR)
-        if img is not None:
-            self._template_cache[relative_path] = img
-        return img
+        img = imread_unicode(full_path)
+        if img is None:
+            return None, None
+        mask = build_corner_transparency_mask(img)
+        self._template_cache[relative_path] = (img, mask)
+        return img, mask
+
+    def clear_cache(self) -> None:
+        self._template_cache.clear()
 
     def crop(self, frame: Any, roi_name: str = "full_screen") -> tuple[Any, PixelROI]:
         height, width = frame.shape[:2]
@@ -59,26 +117,37 @@ class VisionEngine:
         template_paths: list[str],
         roi_name: str = "full_screen",
         threshold: float = 0.85,
+        use_corner_mask: bool = True,
     ) -> MatchResult | None:
         """Multi-template OR match returning the first template meeting threshold."""
         if frame is None:
             return None
 
         import cv2  # type: ignore[import-untyped]
+        import numpy as np  # type: ignore[import-untyped]
 
         sub_frame, roi = self.crop(frame, roi_name)
         if sub_frame.size == 0:
             return None
 
         for idx, tpl_name in enumerate(template_paths):
-            tpl = self._load_template(tpl_name)
+            tpl, mask = self._load_template(tpl_name)
             if tpl is None:
                 continue
             th, tw = tpl.shape[:2]
             sh, sw = sub_frame.shape[:2]
             if th > sh or tw > sw:
                 continue
-            res = cv2.matchTemplate(sub_frame, tpl, cv2.TM_CCOEFF_NORMED)
+
+            if use_corner_mask and mask is not None:
+                res = cv2.matchTemplate(sub_frame, tpl, cv2.TM_CCOEFF_NORMED, mask=mask)
+            else:
+                res = cv2.matchTemplate(sub_frame, tpl, cv2.TM_CCOEFF_NORMED)
+
+            # Guard against NaN/Inf when masked regions have zero variance
+            if not np.isfinite(res).all():
+                res = np.nan_to_num(res, nan=-1.0, posinf=-1.0, neginf=-1.0)
+
             _, max_val, _, max_loc = cv2.minMaxLoc(res)
             if float(max_val) >= threshold:
                 abs_x = roi.x1 + int(max_loc[0])
