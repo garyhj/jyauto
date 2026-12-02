@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ctypes
 import sys
+import threading
 from typing import Any
 
 from jyauto.config.models import OperationMode
@@ -11,15 +12,26 @@ from .base import CaptureBackend, WindowInfo
 
 
 class ForegroundCaptureBackend(CaptureBackend):
-    """High-compatibility foreground screen capture using mss."""
+    """High-compatibility foreground screen capture reusing a thread-local mss instance."""
 
     mode = OperationMode.FOREGROUND
+
+    def __init__(self) -> None:
+        self._local = threading.local()
+
+    def _get_sct(self) -> Any:
+        sct = getattr(self._local, "sct", None)
+        if sct is None:
+            import mss  # type: ignore[import-untyped]
+
+            sct = mss.mss()
+            self._local.sct = sct
+        return sct
 
     def grab(self, window: WindowInfo) -> Any:
         if sys.platform != "win32":
             raise RuntimeError("ForegroundCaptureBackend requires Windows")
 
-        import mss  # type: ignore[import-untyped]
         import numpy as np  # type: ignore[import-untyped]
 
         region = {
@@ -28,10 +40,10 @@ class ForegroundCaptureBackend(CaptureBackend):
             "width": window.width,
             "height": window.height,
         }
-        with mss.mss() as sct:
-            shot = sct.grab(region)
-            frame = np.asarray(shot, dtype=np.uint8)
-            return frame[:, :, :3].copy()  # BGRA -> BGR
+        sct = self._get_sct()
+        shot = sct.grab(region)
+        frame = np.asarray(shot, dtype=np.uint8)
+        return frame[:, :, :3].copy()  # BGRA -> BGR
 
 
 class BackgroundCaptureBackend(CaptureBackend):

@@ -75,6 +75,7 @@ class PlanWorker(QThread):
             pause_event=self.pause_event,
             log=lambda lvl, msg: self.log_signal.emit(lvl, msg),
             on_state_change=lambda tid, st: self.state_signal.emit(tid, st),
+            snapshots_dir=self.project_root / "snapshots",
         )
 
         records = runner.run_plan(

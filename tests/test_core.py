@@ -1,7 +1,8 @@
-"""Core unit tests for jyauto config, dual-mode HAL, ROI mapping, FSM, watchdog, and PlanRunner."""
+"""Core unit tests for jyauto config, dual-mode HAL, ROI mapping, FSM, watchdog, snapshots, and PlanRunner."""
 
 from __future__ import annotations
 
+import tempfile
 import threading
 import unittest
 from pathlib import Path
@@ -18,6 +19,14 @@ from jyauto.core.watchdog.guard import GlobalWatchdog
 from jyauto.tasks import build_default_registry
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
+
+
+class _CompletedTask(BaseTask):
+    task_id = "mock_ok"
+    display_name = "正常完成模拟"
+
+    def tick(self, ctx: TaskContext, frame: Any) -> TaskResult | None:
+        return TaskResult(status=TaskStatus.COMPLETED, message="完成")
 
 
 class _ExhaustedTask(BaseTask):
@@ -42,6 +51,13 @@ class TestJYAutoCore(unittest.TestCase):
         self.assertEqual(profile.operation_mode, OperationMode.FOREGROUND)
         self.assertGreaterEqual(len(profile.plan), 4)
         self.assertEqual(profile.global_settings.death_max_count, 10)
+        enabled = [s.task for s in profile.plan if s.enabled]
+        self.assertEqual(enabled, ["auto_qte"])
+
+    def test_window_1080p_exact_bounds(self) -> None:
+        self.assertTrue(WindowInfo(1, "1080p", 0, 0, 1920, 1080).is_standard_1080p)
+        self.assertFalse(WindowInfo(2, "2K", 0, 0, 2560, 1440).is_standard_1080p)
+        self.assertFalse(WindowInfo(3, "720p", 0, 0, 1280, 720).is_standard_1080p)
 
     def test_roi_resolution_scaling(self) -> None:
         registry = ROIRegistry.load(PROJECT_ROOT / "assets" / "roi" / "default_roi.json")
@@ -58,51 +74,68 @@ class TestJYAutoCore(unittest.TestCase):
             self.assertEqual(hal.capture.mode, mode)
             self.assertEqual(hal.input.mode, mode)
 
-    def test_plan_runner_default_pipeline(self) -> None:
-        profile = ProfileConfig.load(PROJECT_ROOT / "configs" / "default_profile.json")
-        profile.operation_mode = OperationMode.MOCK
+    def test_stubs_report_not_implemented(self) -> None:
+        profile = ProfileConfig(operation_mode=OperationMode.MOCK)
         win = WindowInfo(hwnd=0, title="Mock", left=0, top=0, width=1920, height=1080)
-        hal = create_hal(OperationMode.MOCK, win)
-        vision = VisionEngine(PROJECT_ROOT / "assets" / "templates")
-        logs: list[tuple[str, str]] = []
-
         ctx = TaskContext(
             profile=profile,
-            hal=hal,
-            vision=vision,
+            hal=create_hal(OperationMode.MOCK, win),
+            vision=VisionEngine(PROJECT_ROOT / "assets" / "templates"),
             stop_event=threading.Event(),
             pause_event=threading.Event(),
-            log=lambda lvl, msg: logs.append((lvl, msg)),
+            log=lambda _lvl, _msg: None,
             tick_interval_sec=0.0,
         )
         registry = build_default_registry()
-        runner = PlanRunner(task_factory=registry.create)
-        records = runner.run_plan(ctx)
+        for stub_id in ("tuanlian", "shouye", "labiao", "idle_hang"):
+            res = registry.create(stub_id).run(ctx)
+            self.assertEqual(res.status, TaskStatus.NOT_IMPLEMENTED)
+            self.assertEqual(res.error_code, "ERR_TASK_NOT_IMPLEMENTED")
 
-        self.assertEqual([r.task_id for r in records], ["tuanlian", "shouye", "labiao", "idle_hang"])
-        self.assertTrue(all(r.result.status == TaskStatus.COMPLETED for r in records))
+    def test_plan_runner_routing_and_failure_snapshot(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            profile = ProfileConfig(
+                operation_mode=OperationMode.MOCK,
+                plan=[
+                    PlanStep(id="s0", task="mock_ok", enabled=True, on_finish=StepActionPolicy.NEXT),
+                    PlanStep(id="s1", task="mock_exhausted", enabled=True, on_exhausted=StepActionPolicy.NEXT),
+                    PlanStep(id="s2", task="mock_failed", enabled=True, on_error=StepActionPolicy.STOP_AND_ALERT),
+                    PlanStep(id="s3", task="mock_ok", enabled=True),
+                ],
+            )
+            win = WindowInfo(hwnd=0, title="Mock", left=0, top=0, width=1920, height=1080)
+            ctx = TaskContext(
+                profile=profile,
+                hal=create_hal(OperationMode.MOCK, win),
+                vision=VisionEngine(PROJECT_ROOT / "assets" / "templates"),
+                stop_event=threading.Event(),
+                pause_event=threading.Event(),
+                log=lambda _lvl, _msg: None,
+                tick_interval_sec=0.0,
+                snapshots_dir=Path(tmp) / "snapshots",
+            )
+            registry = build_default_registry()
+            registry.register(_CompletedTask)
+            registry.register(_ExhaustedTask)
+            registry.register(_FailedTask)
 
-    def test_plan_runner_exhausted_vs_failed_routing(self) -> None:
+            runner = PlanRunner(task_factory=registry.create)
+            records = runner.run_plan(ctx)
+
+            self.assertEqual([r.step_id for r in records], ["s0", "s1", "s2"])
+            self.assertEqual(records[0].result.status, TaskStatus.COMPLETED)
+            self.assertEqual(records[1].result.status, TaskStatus.EXHAUSTED)
+            self.assertEqual(records[2].result.status, TaskStatus.FAILED)
+
+            # Verify failure snapshot JSON was persisted for s2
+            snap_files = list((Path(tmp) / "snapshots").glob("failure_mock_failed_*.json"))
+            self.assertEqual(len(snap_files), 1)
+
+    def test_plan_runner_loop_upper_bound(self) -> None:
         profile = ProfileConfig(
             operation_mode=OperationMode.MOCK,
             plan=[
-                PlanStep(
-                    id="s1",
-                    task="mock_exhausted",
-                    enabled=True,
-                    on_exhausted=StepActionPolicy.NEXT,
-                ),
-                PlanStep(
-                    id="s2",
-                    task="mock_failed",
-                    enabled=True,
-                    on_error=StepActionPolicy.STOP_AND_ALERT,
-                ),
-                PlanStep(
-                    id="s3",
-                    task="tuanlian",
-                    enabled=True,
-                ),
+                PlanStep(id="s_loop", task="mock_ok", enabled=True, on_finish=StepActionPolicy.LOOP),
             ],
         )
         win = WindowInfo(hwnd=0, title="Mock", left=0, top=0, width=1920, height=1080)
@@ -116,20 +149,16 @@ class TestJYAutoCore(unittest.TestCase):
             tick_interval_sec=0.0,
         )
         registry = build_default_registry()
-        registry.register(_ExhaustedTask)
-        registry.register(_FailedTask)
+        registry.register(_CompletedTask)
 
-        runner = PlanRunner(task_factory=registry.create)
+        runner = PlanRunner(task_factory=registry.create, max_loops=3)
         records = runner.run_plan(ctx)
-
-        # s1 (EXHAUSTED -> NEXT) -> s2 (FAILED -> STOP_AND_ALERT), so s3 must NOT execute
-        self.assertEqual([r.step_id for r in records], ["s1", "s2"])
-        self.assertEqual(records[0].result.status, TaskStatus.EXHAUSTED)
-        self.assertEqual(records[1].result.status, TaskStatus.FAILED)
+        self.assertEqual(len(records), 3)
 
     def test_watchdog_death_and_popup_breakers(self) -> None:
         profile = ProfileConfig(operation_mode=OperationMode.MOCK)
         profile.global_settings.death_max_count = 2
+        profile.global_settings.death_wait_seconds = 1
         profile.global_settings.popup_circuit_breaker_limit = 3
         win = WindowInfo(hwnd=0, title="Mock", left=0, top=0, width=1920, height=1080)
         ctx = TaskContext(
@@ -141,8 +170,8 @@ class TestJYAutoCore(unittest.TestCase):
             log=lambda _lvl, _msg: None,
         )
         guard = GlobalWatchdog(popup_window_sec=10.0)
-        self.assertIsNone(guard.record_death(ctx))
-        res_death = guard.record_death(ctx)
+        self.assertIsNone(guard.record_death(ctx, skip_wait=True))
+        res_death = guard.record_death(ctx, skip_wait=True)
         self.assertIsNotNone(res_death)
         assert res_death is not None
         self.assertEqual(res_death.error_code, "ERR_DEATH_LIMIT_REACHED")

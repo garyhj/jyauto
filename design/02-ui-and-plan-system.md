@@ -69,10 +69,10 @@
     "alert_on_party_invite": false,
     "alert_sound": true,
     "hotkeys": {
-      "start": "F9",
-      "pause_resume": "F10",
-      "stop": "F11",
-      "stop_all": "Ctrl+F11"
+      "start": "F6",
+      "stop": "F7",
+      "pause_resume": "F8",
+      "stop_all": "Ctrl+F7"
     }
   },
   "combat_settings": {

@@ -24,6 +24,22 @@
   },
   "plan": [
     {
+      "id": "step_qte",
+      "task": "auto_qte",
+      "label": "QTE 按键助手",
+      "enabled": true,
+      "params": {
+        "template_preset": "default",
+        "threshold": 0.85,
+        "confirm_frames": 2,
+        "cooldown_sec": 1.5,
+        "key_interval_ms": 65,
+        "use_corner_mask": true
+      },
+      "on_exhausted": "next",
+      "on_error": "stop_and_alert"
+    },
+    {
       "id": "step_env",
       "task": "env_init",
       "label": "初始环境自检",
@@ -35,8 +51,8 @@
     {
       "id": "step_tuanlian",
       "task": "tuanlian",
-      "label": "团练",
-      "enabled": true,
+      "label": "团练 (开发中)",
+      "enabled": false,
       "params": {
         "solo_mode": true,
         "target_count": 4
@@ -47,8 +63,8 @@
     {
       "id": "step_shouye",
       "task": "shouye",
-      "label": "授业",
-      "enabled": true,
+      "label": "授业 (开发中)",
+      "enabled": false,
       "params": {
         "scene": "成都",
         "target_count": 8
@@ -59,8 +75,8 @@
     {
       "id": "step_labiao",
       "task": "labiao",
-      "label": "拉镖",
-      "enabled": true,
+      "label": "拉镖 (开发中)",
+      "enabled": false,
       "params": {
         "target_count": 5,
         "invite_players": [],
@@ -74,8 +90,8 @@
     {
       "id": "step_hang",
       "task": "idle_hang",
-      "label": "挂机（自动历练丹）",
-      "enabled": true,
+      "label": "挂机（开发中）",
+      "enabled": false,
       "params": {
         "auto_use_lilian_pill": true,
         "check_interval_seconds": 30

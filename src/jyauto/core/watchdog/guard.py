@@ -1,4 +1,4 @@
-"""Global watchdog with popup circuit breaker and death-limit protection."""
+"""Global watchdog with throttled popup checks, circuit breaker, and death-wait protection."""
 
 from __future__ import annotations
 
@@ -10,20 +10,28 @@ from jyauto.core.fsm.base import TaskContext, TaskResult, TaskStatus
 
 
 class GlobalWatchdog:
-    """Runs before every FSM tick to handle popups, deaths, and safety limits."""
+    """Runs before every FSM tick to handle popups (throttled), deaths, and safety limits."""
 
-    def __init__(self, popup_window_sec: float = 10.0) -> None:
+    def __init__(
+        self,
+        popup_window_sec: float = 10.0,
+        popup_check_interval_sec: float = 0.5,
+    ) -> None:
         self.death_count: int = 0
         self.popup_window_sec = popup_window_sec
+        self.popup_check_interval_sec = popup_check_interval_sec
+        self._last_popup_check: float = 0.0
         self._popup_timestamps: deque[float] = deque()
 
     def reset_counters(self) -> None:
         self.death_count = 0
+        self._last_popup_check = 0.0
         self._popup_timestamps.clear()
 
-    def record_death(self, ctx: TaskContext) -> TaskResult | None:
+    def record_death(self, ctx: TaskContext, skip_wait: bool = False) -> TaskResult | None:
         self.death_count += 1
         max_deaths = ctx.profile.global_settings.death_max_count
+        wait_sec = ctx.profile.global_settings.death_wait_seconds
         ctx.log("WARN", f"[全局守卫] 角色死亡 {self.death_count}/{max_deaths} 次")
         if self.death_count >= max_deaths:
             msg = f"角色死亡达到上限 ({self.death_count}/{max_deaths})，自动停止任务"
@@ -33,6 +41,9 @@ class GlobalWatchdog:
                 message=msg,
                 error_code="ERR_DEATH_LIMIT_REACHED",
             )
+        if not skip_wait and wait_sec > 0:
+            ctx.log("INFO", f"[全局守卫] 死亡后等待 {wait_sec} 秒复活缓冲...")
+            ctx.stop_event.wait(timeout=wait_sec)
         return None
 
     def record_popup_close(self, ctx: TaskContext) -> TaskResult | None:
@@ -53,12 +64,15 @@ class GlobalWatchdog:
         return None
 
     def pre_tick(self, ctx: TaskContext, frame: Any) -> TaskResult | None:
-        """Inspect current frame for global interrupts (popups / death screen)."""
+        """Inspect current frame for global interrupts (throttled popups + per-tick death check)."""
         if frame is None:
             return None
 
         settings = ctx.profile.global_settings
-        if settings.auto_close_popup:
+        now = time.monotonic()
+
+        if settings.auto_close_popup and (now - self._last_popup_check) >= self.popup_check_interval_sec:
+            self._last_popup_check = now
             match = ctx.vision.find_any_template(
                 frame,
                 ["common/popup_close.png"],

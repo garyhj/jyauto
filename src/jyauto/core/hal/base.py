@@ -22,7 +22,7 @@ class WindowInfo:
 
     @property
     def is_standard_1080p(self) -> bool:
-        return self.width >= 1900 and self.height >= 1040
+        return 1900 <= self.width <= 1940 and 1040 <= self.height <= 1100
 
 
 class CaptureBackend(ABC):
